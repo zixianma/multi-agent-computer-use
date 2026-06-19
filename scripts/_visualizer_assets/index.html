@@ -18,9 +18,10 @@
 __CSS__
   </style>
 
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>Babel.registerPreset("react-classic",{presets:[[Babel.availablePresets["react"],{runtime:"classic"}]]});</script>
 
   <script>
     window.__MACU_DATA__ = __DATA_JSON__;
@@ -29,13 +30,16 @@ __CSS__
 <body>
   <div id="root"></div>
 
-  <script type="text/babel" data-type="module">
+  <script type="text/babel" data-type="module" data-presets="react-classic">
+
 __GRAPH_JS__
   </script>
-  <script type="text/babel" data-type="module">
+  <script type="text/babel" data-type="module" data-presets="react-classic">
+
 __EXAMPLE_JS__
   </script>
-  <script type="text/babel" data-type="module">
+  <script type="text/babel" data-type="module" data-presets="react-classic">
+
 __APP_JS__
   </script>
 </body>
