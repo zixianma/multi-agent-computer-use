@@ -21,8 +21,11 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from google import genai
-from google.genai import types
+try:  # only needed for the gemini backend; the openai backend works without it
+    from google import genai
+    from google.genai import types
+except ImportError:  # pragma: no cover
+    genai = types = None
 from openai import AsyncOpenAI
 from tqdm import tqdm
 
@@ -95,6 +98,8 @@ def append_unique(items: list[str], value: str) -> None:
 
 def make_client(args: argparse.Namespace) -> tuple[str, Any]:
     if args.model.lower().startswith("gemini"):
+        if genai is None:
+            raise SystemExit("google-genai not installed; use an --model gpt-* (openai) judge instead.")
         api_key = args.gemini_api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not api_key:
             raise SystemExit("Gemini API key required. Set GEMINI_API_KEY / GOOGLE_API_KEY or pass --gemini-api-key.")
