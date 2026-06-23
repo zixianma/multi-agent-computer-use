@@ -219,7 +219,11 @@ def call_openai(
     # call_openai to OpenAI even when OPENAI_BASE_URL is taken by vllm.
     mgr_base_url = os.environ.get("MACU_MANAGER_BASE_URL")
     if mgr_base_url:
-        client = OpenAI(api_key=api_key or os.environ.get("OPENAI_API_KEY"), base_url=mgr_base_url)
+        # MACU_MANAGER_API_KEY lets the manager endpoint (e.g. an OpenAI-compatible
+        # proxy serving claude-opus-4-8) use its own key, leaving OPENAI_API_KEY for
+        # the CUA's real-OpenAI computer_use_preview client.
+        mgr_key = os.environ.get("MACU_MANAGER_API_KEY") or api_key or os.environ.get("OPENAI_API_KEY")
+        client = OpenAI(api_key=mgr_key, base_url=mgr_base_url)
     else:
         client = OpenAI(api_key=api_key or os.environ.get("OPENAI_API_KEY"))
 
