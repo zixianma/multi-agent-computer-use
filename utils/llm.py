@@ -305,7 +305,15 @@ def call_anthropic(
     """
     import anthropic
 
-    client = anthropic.Anthropic(api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"))
+    # Manager endpoint override: route Claude manager calls through an Anthropic-compatible
+    # proxy (e.g. ppapi at https://app.ppapi.ai) with its own key, leaving OPENAI_API_KEY /
+    # ANTHROPIC_API_KEY untouched for other clients.
+    mgr_base_url = os.environ.get("MACU_MANAGER_BASE_URL")
+    mgr_key = os.environ.get("MACU_MANAGER_API_KEY") or api_key or os.environ.get("ANTHROPIC_API_KEY")
+    if mgr_base_url:
+        client = anthropic.Anthropic(api_key=mgr_key, base_url=mgr_base_url)
+    else:
+        client = anthropic.Anthropic(api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"))
 
     if user_segments is not None:
         user_content = _segments_to_provider_content(user_segments, provider="anthropic")
