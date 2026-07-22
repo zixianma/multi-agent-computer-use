@@ -158,9 +158,14 @@ def take_vm_screenshot(
 
     from desktop_env.desktop_env import DesktopEnv
 
+    # Cloud providers allocate by region; our AWS VMs live in AWS_REGION, which
+    # differs from the profile default (DesktopEnv defaults region=None -> the
+    # AWS manager rejects it and the scout screenshot silently degrades).
+    _region = os.getenv("AWS_REGION", "us-east-1") if provider_name == "aws" else None
     env = DesktopEnv(
         provider_name=provider_name,
         path_to_vm=path_to_vm,
+        region=_region,
         headless=headless,
         require_a11y_tree=False,
     )
@@ -739,8 +744,13 @@ def _take_initial_vm_screenshot(
 
     if use_apptainer:
         vm_path = _apptainer_create_overlay(f"scout_{task_id}")
-    else:
+    elif provider_name == "vmware":
         vm_path = _orchestrator_alloc_vm(args)
+    else:
+        # Cloud providers (aws/gcp/azure/...) have no local pool: self-allocate a
+        # fresh VM inside take_vm_screenshot (path_to_vm=None) and tear it down in
+        # its finally via stop_emulator.
+        vm_path = None
 
     screenshot_output = run_dir / "initial_screenshot.png"
     logger.info(
@@ -783,7 +793,7 @@ def _take_initial_vm_screenshot(
                 os.remove(vm_path)
             except OSError:
                 pass
-    else:
+    elif provider_name == "vmware" and vm_path:
         try:
             _orchestrator_release_vm(args, vm_path)
         except Exception:  # noqa: BLE001

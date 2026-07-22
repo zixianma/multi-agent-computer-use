@@ -1837,7 +1837,40 @@ class _RunSingleGraphRunner:
                 final_output["osworld_evaluator_score"],
             )
 
+        # Reap cloud VMs AFTER the evaluator has scored the final VM. Cloud
+        # subagents leave their instances running on release() (patches.py), so
+        # the orchestrator owns termination — otherwise every task leaks VMs.
+        self._reap_cloud_task_vms()
+
         return final_response, final_output, total_cua_cost, total_manager_cost, total_cost
+
+    def _reap_cloud_task_vms(self) -> None:
+        """Terminate every cloud VM this task used (final + any non-final workers)."""
+        provider_name = "vmware"
+        for i, tok in enumerate(self.cua_args):
+            if tok == "--provider_name" and i + 1 < len(self.cua_args):
+                provider_name = self.cua_args[i + 1]
+                break
+        if provider_name != "aws":
+            return  # only AWS wired here; vmware/apptainer have their own cleanup
+        ids = {
+            v for v in self.subtask_vm_path.values()
+            if isinstance(v, str) and v.startswith("i-")
+        }
+        fv = self.final_vm_choice.get("vm_path")
+        if isinstance(fv, str) and fv.startswith("i-"):
+            ids.add(fv)
+        if not ids:
+            return
+        try:
+            import boto3
+            region = os.getenv("AWS_REGION", "us-east-1")
+            boto3.Session(profile_name=os.getenv("AWS_PROFILE", "allennlp")).client(
+                "ec2", region_name=region
+            ).terminate_instances(InstanceIds=sorted(ids))
+            logger.info("Reaped %d AWS task VM(s): %s", len(ids), sorted(ids))
+        except Exception as exc:
+            logger.warning("Failed to reap AWS task VMs %s: %s", sorted(ids), exc)
 
     def _cleanup_unused_scout_overlay(self) -> None:
         if self.scout_overlay_path is None:
@@ -1899,6 +1932,39 @@ def _try_claim_task(result_dir: Path, task_id: str, worker_id: str) -> bool:
     return True
 
 
+def _aws_creds_ok() -> bool:
+    try:
+        import boto3
+        boto3.Session(profile_name=os.getenv("AWS_PROFILE", "allennlp")).client(
+            "sts", region_name=os.getenv("AWS_REGION", "us-east-1")
+        ).get_caller_identity()
+        return True
+    except Exception:
+        return False
+
+
+def _wait_for_aws_creds(poll: int = 30, maxwait: int = 21600) -> bool:
+    """Block at a task boundary until AWS creds are valid again.
+
+    Without this, an SSO expiry mid-run makes every subsequent task fail at VM
+    boot and get written as a 0.0 completion marker — silently corrupting the
+    whole run. Pausing here lets the operator re-auth (`aws sso login`) and the
+    run resumes cleanly with no lost tasks.
+    """
+    if _aws_creds_ok():
+        return True
+    waited = 0
+    while waited < maxwait:
+        logger.warning("AWS creds expired — pausing task loop; re-run `aws sso login --profile %s` (%ds)",
+                       os.getenv("AWS_PROFILE", "allennlp"), waited)
+        time.sleep(poll)
+        waited += poll
+        if _aws_creds_ok():
+            logger.info("AWS creds valid again — resuming task loop")
+            return True
+    return False
+
+
 def _run_with_tasks_file(args: argparse.Namespace, cua_args: list[str]) -> None:
     """Generate graphs from a tasks file and run each task.
 
@@ -1949,12 +2015,25 @@ def _run_with_tasks_file(args: argparse.Namespace, cua_args: list[str]) -> None:
     tasks = list(tasks)
     random.Random(1337).shuffle(tasks)
 
+    # Detect AWS provider from the CUA passthrough so we can guard task boots
+    # against SSO expiry (see _wait_for_aws_creds).
+    _provider = "vmware"
+    for _i, _tok in enumerate(cua_args):
+        if _tok == "--provider_name" and _i + 1 < len(cua_args):
+            _provider = cua_args[_i + 1]
+            break
+
     for task in tasks:
         task_id = task["task_id"]
         task_dir = result_dir / task_id
         if _task_has_completion_marker(task_dir, osworld_mode=osworld_mode):
             completed_skips += 1
             continue
+
+        # Never boot a task with dead creds — that would fail at VM allocation
+        # and poison the run with a 0.0 completion marker. Pause until re-auth.
+        if _provider == "aws":
+            _wait_for_aws_creds()
 
         if not _try_claim_task(result_dir, task_id, worker_id):
             claim_skips += 1

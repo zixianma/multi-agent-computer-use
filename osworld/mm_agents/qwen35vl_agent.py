@@ -344,7 +344,7 @@ class Qwen35VLAgent:
             "    for _line_index, _line in enumerate(_text.split('\\n')):\n"
             "        for _part_index, _part in enumerate(_line.split('\\t')):\n"
             "            if _part:\n"
-            "                pyautogui.typewrite(_part)\n"
+            "                pyautogui.typewrite(_part, interval=0.03)\n"
             "            if _part_index < len(_line.split('\\t')) - 1:\n"
             "                pyautogui.press('tab')\n"
             "        if _line_index < len(_text.split('\\n')) - 1:\n"

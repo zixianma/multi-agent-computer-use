@@ -166,7 +166,13 @@ class GPT54Agent:
         last_error = None
         while retry_count < 5:
             try:
-                client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+                # trust_env=False: ignore proxy/SSL env vars that task setup may
+                # have mutated mid-run (client is built per-call, post-reset).
+                import httpx as _httpx
+                client = OpenAI(
+                    api_key=os.getenv("OPENAI_API_KEY"),
+                    http_client=_httpx.Client(trust_env=False, timeout=180.0),
+                )
                 logger.info(
                     "Sending GPT-5.4 request with previous_response_id=%s and %d input item(s)",
                     self.previous_response_id,
@@ -193,7 +199,9 @@ class GPT54Agent:
             except Exception as exc:
                 last_error = exc
                 retry_count += 1
-                logger.error("OpenAI API error on GPT54Agent call: %s", exc)
+                logger.error("OpenAI API error on GPT54Agent call: %r | cause: %r | cause2: %r",
+                             exc, getattr(exc, "__cause__", None),
+                             getattr(getattr(exc, "__cause__", None), "__cause__", None))
                 time.sleep(min(5, retry_count * 2))
         raise RuntimeError(f"OpenAI API failed too many times: {last_error}")
 

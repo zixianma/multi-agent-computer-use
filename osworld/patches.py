@@ -67,6 +67,18 @@ def _desktop_env_release(self):
     """Release VM back to pool without stopping it."""
     if hasattr(self.manager, 'release_vm'):
         self.manager.release_vm(self.path_to_vm)
+    elif getattr(self, 'provider_name', None) in {
+        'aws', 'gcp', 'azure', 'aliyun', 'volcengine', 'fastvm', 'modal',
+    }:
+        # Cloud providers have no on-disk VM pool. Do NOT close() here: close()
+        # terminates the instance, which would kill the VM before the
+        # out-of-process OSWorld evaluator can attach to the designated final
+        # VM. Leave it running; the MACU orchestrator reaps every task VM
+        # (see _reap_cloud_task_vms) after the evaluator has scored.
+        logger.info(
+            "Release: leaving cloud (%s) VM %s running for evaluator/orchestrator cleanup",
+            self.provider_name, self.path_to_vm,
+        )
     else:
         self.close()
 

@@ -103,10 +103,15 @@ def run_evaluator(
     exception).
     """
     vm_path = final_vm_path
-    if not os.path.isabs(vm_path):
-        vm_path = os.path.abspath(vm_path)
-    if not os.path.exists(vm_path):
-        raise FileNotFoundError(f"VM .vmx not found: {vm_path}")
+    # File-based providers (vmware/virtualbox) pass a .vmx/.vbox path that must
+    # exist on disk. Cloud providers (aws/gcp/azure/...) pass an opaque instance
+    # handle (e.g. an EC2 instance-id) that is NOT a filesystem path.
+    _file_based = provider_name in {"vmware", "virtualbox"}
+    if _file_based:
+        if not os.path.isabs(vm_path):
+            vm_path = os.path.abspath(vm_path)
+        if not os.path.exists(vm_path):
+            raise FileNotFoundError(f"VM .vmx not found: {vm_path}")
     logger.info("Resolved final_vm_path -> %s", vm_path)
 
     # Make OSWorld importable. cwd=osworld_root lets ``desktop_env`` resolve
@@ -124,9 +129,14 @@ def run_evaluator(
     logger.info("Constructing DesktopEnv(path_to_vm=%s, snapshot=%s, provider=%s)",
                 vm_path, snapshot, provider_name)
 
+    # Cloud providers describe/attach to the instance by region; our AWS VMs run
+    # in AWS_REGION (us-east-1), which differs from the profile's default region,
+    # so it must be passed explicitly (DesktopEnv defaults region=None).
+    _region = os.getenv("AWS_REGION", "us-east-1") if provider_name == "aws" else None
     env = DesktopEnv(
         path_to_vm=vm_path,
         provider_name=provider_name,
+        region=_region,
         snapshot_name=snapshot,
         action_space="pyautogui",
         screen_size=screen_size,

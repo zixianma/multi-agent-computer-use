@@ -46,9 +46,18 @@ import os
 import signal
 import sys
 import time
+import socket
 from multiprocessing import Manager, Process, current_process
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+# Bound EVERY un-timed-out network call. OSWorld VM-comms endpoints (/execute,
+# /screenshot, ...) have no explicit timeout, so when a VM becomes unreachable
+# (e.g. connectivity lost after an SSO/cred expiry mid-task) a blocking call
+# hangs the subagent forever — which in turn stalls the MACU orchestrator past
+# its subtask timeout. 300s is generous for real ops but turns an infinite hang
+# into a normal exception the orchestrator can recover from.
+socket.setdefaulttimeout(300)
 
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
 if _PROJECT_ROOT not in sys.path:
@@ -1934,7 +1943,10 @@ def run_env_tasks(task_queue, args: argparse.Namespace, shared_scores: list):
                 vm_path = getattr(env, "path_to_vm", None)
                 # Resolve to absolute so downstream consumers (e.g. OSWorld
                 # reward scripts) running from a different cwd can use the path.
-                if vm_path:
+                # Only for file-based providers (vmware/virtualbox); cloud
+                # providers (aws/gcp/...) store an opaque instance handle (an EC2
+                # instance-id), which abspath would corrupt by prepending cwd.
+                if vm_path and args.provider_name in {"vmware", "virtualbox"}:
                     vm_path = os.path.abspath(vm_path)
                 os.makedirs(os.path.dirname(os.path.abspath(args.vm_info_path)), exist_ok=True)
                 vm_info_payload = {
