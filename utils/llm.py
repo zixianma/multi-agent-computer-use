@@ -334,7 +334,7 @@ def call_anthropic(
             user_content = user_prompt
 
     inference_started_at = time.time()
-    response = client.messages.create(
+    _kwargs = dict(
         model=model,
         system=system_prompt,
         messages=[
@@ -343,6 +343,16 @@ def call_anthropic(
         temperature=temperature,
         max_tokens=max_tokens,
     )
+    try:
+        response = client.messages.create(**_kwargs)
+    except Exception as _exc:
+        # Newer Anthropic models (opus-4.8, fable-5) reject the temperature
+        # parameter outright; retry without it rather than failing the call.
+        if "temperature" in str(_exc):
+            _kwargs.pop("temperature", None)
+            response = client.messages.create(**_kwargs)
+        else:
+            raise
     inference_ended_at = time.time()
     usage = response.usage
     input_tokens = usage.input_tokens if usage else 0
